@@ -10,6 +10,7 @@ from .config_loader import ConfigLoader
 from .health_checker import HealthChecker
 from .load_balancer import LoadBalancer
 from .graceful_degradation import GracefulDegradationManager, render_degradation_status
+from .javascript_callbacks import JavaScriptCallbackManager, render_custom_callbacks
 
 # Global instances
 _user_tracker = None
@@ -17,6 +18,7 @@ _config_loader = None
 _health_checker = None
 _load_balancer = None
 _degradation_manager = None
+_callback_manager = None
 
 def _get_user_tracker():
     """Get or create the global user tracker instance"""
@@ -58,6 +60,13 @@ def _get_degradation_manager():
         _degradation_manager.start_background_cleanup()
     return _degradation_manager
 
+def _get_callback_manager():
+    """Get or create the global JavaScript callback manager instance"""
+    global _callback_manager
+    if _callback_manager is None:
+        _callback_manager = JavaScriptCallbackManager()
+    return _callback_manager
+
 def load_balancer_component(
     config_file: str = "load_balancer_config.toml",
     key: Optional[str] = None,
@@ -77,6 +86,12 @@ def load_balancer_component(
         Dictionary containing component data or None
     """
     
+    # Initialize JavaScript API early so users can register callbacks
+    callback_manager = _get_callback_manager()
+    from .javascript_callbacks import create_callback_interface
+    api_script = create_callback_interface(callback_manager)
+    components.html(api_script, height=0)
+    
     # Initialize session state
     if 'user_id' not in st.session_state:
         st.session_state.user_id = str(uuid.uuid4())
@@ -89,6 +104,7 @@ def load_balancer_component(
     config_loader = _get_config_loader()
     health_checker = _get_health_checker()
     degradation_manager = _get_degradation_manager()
+    callback_manager = _get_callback_manager()
     
     # Get load balancing strategy from config
     config = config_loader.load_config(config_file)
@@ -199,8 +215,32 @@ def load_balancer_component(
                 # Show the degradation message to user
                 if alternative_action == "queue":
                     st.info(message)
+                    
+                    # Add queue JavaScript callbacks
+                    queue_status = degradation_manager.get_queue_status()
+                    queue_size = queue_status.get('queue_size', 0)
+                    # Calculate queue position (user is at the end of queue)
+                    queue_position = queue_size  # User's position is the current queue size + 1 but display current size
+                    queue_data = {
+                        'position': queue_position,
+                        'estimated_wait': queue_position * 30,  # 30 seconds per position
+                        'size': degradation_manager.max_queue_size,
+                        'timestamp': time.time()
+                    }
+                    render_custom_callbacks(callback_manager, 'queue', queue_data)
+                    
                 elif alternative_action == "retry_later":
                     st.error(message)
+                    
+                    # Add error JavaScript callbacks
+                    error_data = {
+                        'error_type': 'server_unavailable',
+                        'user_id': st.session_state.user_id,
+                        'timestamp': time.time(),
+                        'message': message
+                    }
+                    render_custom_callbacks(callback_manager, 'error', error_data)
+                    
                 else:
                     st.warning(message)
                 
@@ -266,6 +306,19 @@ def load_balancer_component(
         
         st.markdown(redirect_notice, unsafe_allow_html=True)
         
+        # Add JavaScript callbacks for redirect handling
+        redirect_data = {
+            'redirect_url': redirect_url,
+            'user_id': st.session_state.user_id,
+            'server_name': server_name,  # Use actual server name from selected_server tuple
+            'strategy': lb_strategy,
+            'reason': 'capacity_exceeded',
+            'timestamp': time.time(),
+            'delay': 3000  # 3 second delay before redirect in demo mode
+        }
+        
+        render_custom_callbacks(callback_manager, 'redirect', redirect_data)
+        
         # Add a button to simulate the redirect for testing
         if st.button("🔄 Simulate Redirect (Reset User Count)", key="simulate_redirect"):
             # Clear the current user to simulate them being redirected
@@ -278,6 +331,7 @@ def load_balancer_component(
             'type': 'redirect',
             'user_id': st.session_state.user_id,
             'redirect_url': redirect_url,
+            'server_name': redirect_data['server_name'],
             'timestamp': time.time()
         }
     else:
