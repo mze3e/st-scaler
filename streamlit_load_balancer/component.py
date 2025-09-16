@@ -1,4 +1,3 @@
-import os
 import streamlit as st
 import streamlit.components.v1 as components
 from typing import Optional, Dict, Any
@@ -8,12 +7,6 @@ import time
 import uuid
 from .user_tracker import UserTracker
 from .config_loader import ConfigLoader
-
-# Create a custom component
-_component_func = components.declare_component(
-    "load_balancer_component",
-    path=os.path.join(os.path.dirname(__file__), "frontend"),
-)
 
 # Global user tracker instance
 _user_tracker = None
@@ -88,29 +81,88 @@ def load_balancer_component(
                 redirect_url = server_config['url']
                 break
     
-    # Prepare data for frontend component
-    component_data = {
-        'user_id': st.session_state.user_id,
-        'current_users': current_count,
-        'max_users': current_server.get('max_users', 100),
-        'redirect_url': redirect_url,
-        'heartbeat_interval': heartbeat_interval * 1000,  # Convert to milliseconds
-        'config': config
-    }
+    # Display load balancer status
+    utilization_percent = int((current_count / current_server.get('max_users', 100)) * 100)
     
-    # Call the frontend component
-    component_value = _component_func(
-        data=json.dumps(component_data),
-        key=key,
-        default=None
-    )
+    # Status styling based on utilization
+    if utilization_percent >= 90:
+        status_color = "#ff4b4b"  # Critical - red
+        status_class = "critical"
+    elif utilization_percent >= 70:
+        status_color = "#ff8c00"  # Warning - orange
+        status_class = "warning"
+    else:
+        status_color = "#00cc88"  # Active - green
+        status_class = "active"
     
-    # Handle component responses
-    if component_value:
-        if component_value.get('type') == 'heartbeat':
-            user_tracker.update_heartbeat(st.session_state.user_id)
-        elif component_value.get('type') == 'redirect':
-            st.session_state.load_balancer_active = False
+    # Create status display
+    status_html = f"""
+    <div style="
+        background: #f0f2f6;
+        border: 1px solid #e0e5eb;
+        border-left: 4px solid {status_color};
+        border-radius: 4px;
+        padding: 12px;
+        margin: 10px 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+        font-size: 14px;
+    ">
+        <div style="font-weight: 600; color: #262730; margin-bottom: 4px;">
+            Active Users: {current_count} / {current_server.get('max_users', 100)} ({utilization_percent}%)
+        </div>
+        <div style="font-size: 12px; color: #666;">
+            User ID: {st.session_state.user_id}
+        </div>
+    </div>
+    """
+    
+    # Display the status
+    st.markdown(status_html, unsafe_allow_html=True)
+    
+    # Handle redirection if needed
+    if redirect_url:
+        # Show redirect notice
+        redirect_notice = f"""
+        <div style="
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 4px;
+            padding: 12px;
+            margin: 10px 0;
+            color: #856404;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+        ">
+            <strong>Redirecting:</strong> Server capacity reached. Redirecting to available server in 3 seconds...
+        </div>
+        
+        <script>
+            setTimeout(function() {{
+                window.location.href = "{redirect_url}";
+            }}, 3000);
+        </script>
+        """
+        
+        st.markdown(redirect_notice, unsafe_allow_html=True)
+        st.session_state.load_balancer_active = False
+        
+        # Return redirect info
+        component_value = {
+            'type': 'redirect',
+            'user_id': st.session_state.user_id,
+            'redirect_url': redirect_url,
+            'timestamp': time.time()
+        }
+    else:
+        # Simulate heartbeat by updating user tracker
+        user_tracker.update_heartbeat(st.session_state.user_id)
+        
+        # Return heartbeat info
+        component_value = {
+            'type': 'heartbeat',
+            'user_id': st.session_state.user_id,
+            'current_users': current_count,
+            'timestamp': time.time()
+        }
     
     # Start cleanup thread if not already running
     if not hasattr(user_tracker, '_cleanup_thread_started'):
@@ -121,5 +173,17 @@ def load_balancer_component(
         )
         cleanup_thread.start()
         user_tracker._cleanup_thread_started = True
+    
+    # Add auto-refresh to maintain heartbeat unless redirecting
+    if not redirect_url:
+        # Add JavaScript for auto-refresh every heartbeat_interval
+        refresh_script = """
+        <script>
+            setTimeout(function() {
+                window.location.reload();
+            }, """ + str(heartbeat_interval * 1000) + """);
+        </script>
+        """
+        st.markdown(refresh_script, unsafe_allow_html=True)
     
     return component_value
