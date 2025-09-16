@@ -5,7 +5,7 @@ Demo application showcasing the Streamlit Load Balancer Component
 import streamlit as st
 import time
 import random
-from streamlit_load_balancer import load_balancer_component, HealthChecker
+from streamlit_load_balancer import load_balancer_component, HealthChecker, render_monitoring_dashboard
 
 # Configure page
 st.set_page_config(
@@ -19,6 +19,19 @@ def main():
     
     st.title("⚖️ Streamlit Load Balancer Demo")
     st.markdown("---")
+    
+    # Create tabs for different views
+    tab1, tab2 = st.tabs(["🔄 Load Balancer", "📊 Monitoring Dashboard"])
+    
+    with tab1:
+        render_main_demo()
+    
+    with tab2:
+        render_monitoring_tab()
+
+
+def render_main_demo():
+    """Render the main load balancer demo"""
     
     # Add the load balancer component
     st.subheader("🔄 Load Balancer Status")
@@ -202,6 +215,34 @@ def main():
         "</div>", 
         unsafe_allow_html=True
     )
+
+def render_monitoring_tab():
+    """Render the monitoring dashboard tab"""
+    try:
+        # Get the required instances from the load balancer component
+        from streamlit_load_balancer.component import _get_user_tracker, _get_health_checker, _get_load_balancer, _get_config_loader
+        
+        user_tracker = _get_user_tracker()
+        health_checker = _get_health_checker()
+        config_loader = _get_config_loader()
+        
+        # Load config to get strategy for load balancer
+        config = config_loader.load_config("load_balancer_config.toml")
+        lb_strategy = config.get('load_balancing', {}).get('strategy', 'round_robin') if config else 'round_robin'
+        load_balancer = _get_load_balancer(strategy=lb_strategy)
+        
+        # Render the monitoring dashboard
+        render_monitoring_dashboard(
+            user_tracker=user_tracker,
+            health_checker=health_checker, 
+            load_balancer=load_balancer,
+            config_loader=config_loader,
+            config_file="load_balancer_config.toml"
+        )
+    except Exception as e:
+        st.error(f"Unable to load monitoring dashboard: {e}")
+        st.info("The monitoring dashboard requires the load balancer component to be initialized first. Please visit the Load Balancer tab first.")
+
 
 if __name__ == "__main__":
     main()
