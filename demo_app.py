@@ -5,7 +5,7 @@ Demo application showcasing the Streamlit Load Balancer Component
 import streamlit as st
 import time
 import random
-from streamlit_load_balancer import load_balancer_component
+from streamlit_load_balancer import load_balancer_component, HealthChecker
 
 # Configure page
 st.set_page_config(
@@ -70,35 +70,64 @@ def main():
             st.error("Configuration file not found!")
     
     with col2:
-        st.subheader("📈 Server Metrics")
+        st.subheader("📈 Server Metrics & Health")
         
-        # Simulated metrics (in production, these would come from actual monitoring)
-        metrics_container = st.container()
-        
-        with metrics_container:
-            # Server status indicators
-            col_a, col_b, col_c = st.columns(3)
-            
-            with col_a:
-                st.metric(
-                    label="Primary Server", 
-                    value="Online", 
-                    delta="5 users"
-                )
-            
-            with col_b:
-                st.metric(
-                    label="Secondary Server", 
-                    value="Standby", 
-                    delta="0 users"
-                )
-            
-            with col_c:
-                st.metric(
-                    label="Tertiary Server", 
-                    value="Standby", 
-                    delta="0 users"
-                )
+        # Server health status (if available)
+        try:
+            health_checker = HealthChecker()
+            # Try to load config to show server health
+            try:
+                from streamlit_load_balancer.config_loader import ConfigLoader
+                config_loader = ConfigLoader()
+                config = config_loader.load_config("load_balancer_config.toml")
+                
+                if config:
+                    servers = config.get('servers', {})
+                    healthy_servers = health_checker.get_healthy_servers(servers)
+                    
+                    # Server status indicators with health checks
+                    server_cols = st.columns(3)
+                    server_names = ['primary', 'secondary', 'tertiary']
+                    
+                    for i, server_name in enumerate(server_names):
+                        with server_cols[i]:
+                            if server_name in servers:
+                                is_healthy = server_name in healthy_servers
+                                status = "🟢 Healthy" if is_healthy else "🔴 Unhealthy"
+                                current_server = config.get('current_server', {}).get('name', '') == server_name
+                                
+                                st.metric(
+                                    label=f"{server_name.title()} Server", 
+                                    value=status,
+                                    delta="Active" if current_server else "Standby"
+                                )
+            except Exception:
+                # Fallback to simulated metrics
+                col_a, col_b, col_c = st.columns(3)
+                
+                with col_a:
+                    st.metric(
+                        label="Primary Server", 
+                        value="🟢 Online", 
+                        delta="Active"
+                    )
+                
+                with col_b:
+                    st.metric(
+                        label="Secondary Server", 
+                        value="🟢 Healthy", 
+                        delta="Standby"
+                    )
+                
+                with col_c:
+                    st.metric(
+                        label="Tertiary Server", 
+                        value="🟢 Healthy", 
+                        delta="Standby"
+                    )
+        except Exception:
+            # Default metrics if health checker fails
+            st.info("Health check system initializing...")
         
         # Usage chart placeholder
         st.subheader("📊 Usage Over Time")

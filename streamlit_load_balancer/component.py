@@ -7,10 +7,12 @@ import time
 import uuid
 from .user_tracker import UserTracker
 from .config_loader import ConfigLoader
+from .health_checker import HealthChecker
 
-# Global user tracker instance
+# Global instances
 _user_tracker = None
 _config_loader = None
+_health_checker = None
 
 def _get_user_tracker():
     """Get or create the global user tracker instance"""
@@ -25,6 +27,13 @@ def _get_config_loader():
     if _config_loader is None:
         _config_loader = ConfigLoader()
     return _config_loader
+
+def _get_health_checker():
+    """Get or create the global health checker instance"""
+    global _health_checker
+    if _health_checker is None:
+        _health_checker = HealthChecker(check_interval=30, timeout=3)
+    return _health_checker
 
 def load_balancer_component(
     config_file: str = "load_balancer_config.toml",
@@ -52,9 +61,10 @@ def load_balancer_component(
     if 'load_balancer_active' not in st.session_state:
         st.session_state.load_balancer_active = True
     
-    # Get tracker and config instances
+    # Get tracker, config, and health checker instances
     user_tracker = _get_user_tracker()
     config_loader = _get_config_loader()
+    health_checker = _get_health_checker()
     
     # Load configuration
     config = config_loader.load_config(config_file)
@@ -74,16 +84,30 @@ def load_balancer_component(
     
     # Check if current server has exceeded threshold
     if 'max_users' in current_server and current_count >= current_server['max_users']:
-        # Find available server with capacity
-        for server_name, server_config in config.get('servers', {}).items():
-            if server_name != config.get('current_server_name'):
-                # For demo purposes, we'll assume other servers have capacity
-                # In production, you'd check actual server loads
+        # Start background health checks if not already running
+        health_checker.start_background_checks(config.get('servers', {}))
+        
+        # Find available healthy server with capacity
+        healthy_servers = health_checker.get_healthy_servers(config.get('servers', {}))
+        current_server_name = config.get('current_server_name')
+        
+        for server_name, server_config in healthy_servers.items():
+            if server_name != current_server_name:
+                # Found a healthy alternative server
                 redirect_url = server_config['url']
+                print(f"Redirecting to healthy server: {server_name} ({redirect_url})")
                 break
+        
+        # If no healthy servers found, log the issue
+        if not redirect_url:
+            available_servers = list(config.get('servers', {}).keys())
+            healthy_count = len(healthy_servers)
+            print(f"No healthy servers available for redirect. Healthy: {healthy_count}/{len(available_servers)}")
+            print(f"Health status: {health_checker.get_health_stats()['healthy_servers']}")
     
     # Display load balancer status
-    utilization_percent = int((current_count / current_server.get('max_users', 100)) * 100)
+    max_users = current_server.get('max_users', 100)
+    utilization_percent = int((current_count / max_users) * 100) if max_users > 0 else 0
     
     # Status styling based on utilization
     if utilization_percent >= 90:
@@ -109,7 +133,7 @@ def load_balancer_component(
         font-size: 14px;
     ">
         <div style="font-weight: 600; color: #262730; margin-bottom: 4px;">
-            Active Users: {current_count} / {current_server.get('max_users', 100)} ({utilization_percent}%)
+            Active Users: {current_count} / {max_users} ({utilization_percent}%)
         </div>
         <div style="font-size: 12px; color: #666;">
             User ID: {st.session_state.user_id}
@@ -133,8 +157,8 @@ def load_balancer_component(
             color: #856404;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
         ">
-            <strong>Demo Mode:</strong> Server capacity reached! In production, users would be redirected to: <code>{redirect_url}</code>
-            <br><small>This demo simulates the redirect behavior without actually redirecting to avoid test environment issues.</small>
+            <strong>Demo Mode:</strong> Server capacity reached! Health check passed - users would be redirected to: <code>{redirect_url}</code>
+            <br><small>This demo simulates the redirect behavior with health checks without actually redirecting to avoid test environment issues.</small>
         </div>
         """
         
@@ -167,7 +191,7 @@ def load_balancer_component(
         }
     
     # Start cleanup thread if not already running
-    if not hasattr(user_tracker, '_cleanup_thread_started'):
+    if not user_tracker._cleanup_thread_started:
         cleanup_thread = threading.Thread(
             target=user_tracker.cleanup_inactive_users,
             args=(session_timeout,),
