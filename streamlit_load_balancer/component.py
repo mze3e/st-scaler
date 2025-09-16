@@ -9,12 +9,14 @@ from .user_tracker import UserTracker
 from .config_loader import ConfigLoader
 from .health_checker import HealthChecker
 from .load_balancer import LoadBalancer
+from .graceful_degradation import GracefulDegradationManager, render_degradation_status
 
 # Global instances
 _user_tracker = None
 _config_loader = None
 _health_checker = None
 _load_balancer = None
+_degradation_manager = None
 
 def _get_user_tracker():
     """Get or create the global user tracker instance"""
@@ -44,6 +46,18 @@ def _get_load_balancer(strategy: str = 'round_robin'):
         _load_balancer = LoadBalancer(strategy=strategy)
     return _load_balancer
 
+def _get_degradation_manager():
+    """Get or create the global degradation manager instance"""
+    global _degradation_manager
+    if _degradation_manager is None:
+        _degradation_manager = GracefulDegradationManager(
+            max_queue_size=100,
+            queue_timeout=300,
+            degradation_threshold=0.8
+        )
+        _degradation_manager.start_background_cleanup()
+    return _degradation_manager
+
 def load_balancer_component(
     config_file: str = "load_balancer_config.toml",
     key: Optional[str] = None,
@@ -70,10 +84,11 @@ def load_balancer_component(
     if 'load_balancer_active' not in st.session_state:
         st.session_state.load_balancer_active = True
     
-    # Get tracker, config, health checker, and load balancer instances
+    # Get all system instances
     user_tracker = _get_user_tracker()
     config_loader = _get_config_loader()
     health_checker = _get_health_checker()
+    degradation_manager = _get_degradation_manager()
     
     # Get load balancing strategy from config
     config = config_loader.load_config(config_file)
@@ -141,11 +156,56 @@ def load_balancer_component(
             # Assign user to the selected server
             user_tracker.assign_user_to_server(st.session_state.user_id, server_name)
         else:
-            # If no suitable servers found, log the issue
-            available_servers = list(config.get('servers', {}).keys())
-            healthy_count = len(healthy_servers)
-            print(f"No suitable servers found by load balancer. Strategy: {lb_strategy}, Healthy: {healthy_count}/{len(available_servers)}")
-            print(f"Health status: {health_checker.get_health_stats()['healthy_servers']}")
+            # No servers with available capacity - use graceful degradation
+            all_servers = config.get('servers', {})
+            all_healthy_servers = health_checker.get_healthy_servers(all_servers)
+            server_user_counts = user_tracker.get_all_server_counts()
+            
+            print(f"No servers with available capacity - activating graceful degradation")
+            
+            admitted, message, alternative_action = degradation_manager.handle_capacity_exceeded(
+                st.session_state.user_id, all_servers, server_user_counts, all_healthy_servers
+            )
+            
+            if admitted and alternative_action and alternative_action in all_servers:
+                # User was admitted to an over-capacity server
+                redirect_url = all_servers[alternative_action]['url']
+                user_tracker.assign_user_to_server(st.session_state.user_id, alternative_action)
+                print(f"Graceful degradation admitted user to {alternative_action}")
+                
+                # Show special degradation notice for over-capacity admission
+                degradation_notice = f"""
+                <div style="
+                    background: #ffe4b5;
+                    border: 1px solid #ff8c00;
+                    border-radius: 4px;
+                    padding: 12px;
+                    margin: 10px 0;
+                    color: #cc5500;
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+                ">
+                    <strong>⚠️ Graceful Degradation:</strong> {message}
+                    <br><small>You've been admitted despite high system load. Performance may be impacted.</small>
+                </div>
+                """
+                st.markdown(degradation_notice, unsafe_allow_html=True)
+            else:
+                # User was queued or rejected - show degradation status
+                print(f"Graceful degradation: {alternative_action} - {message}")
+                
+                # Display degradation status to user
+                render_degradation_status(degradation_manager)
+                
+                # Show the degradation message to user
+                if alternative_action == "queue":
+                    st.info(message)
+                elif alternative_action == "retry_later":
+                    st.error(message)
+                else:
+                    st.warning(message)
+                
+                # Clear redirect_url since user is not being redirected
+                redirect_url = None
     
     # Display load balancer status using per-server count
     max_users = current_server.get('max_users', 100)

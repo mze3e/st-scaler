@@ -31,6 +31,13 @@ heartbeat_interval = 30  # seconds
 session_timeout = 300    # seconds  
 redirect_delay = 2       # seconds before actual redirect
 
+[graceful_degradation]
+# Graceful degradation settings for high load scenarios
+max_queue_size = 100         # Maximum users in queue
+queue_timeout = 300          # Maximum wait time in queue (seconds)
+degradation_threshold = 0.8  # Threshold (0-1) to trigger degradation warnings
+enable_emergency_mode = true # Enable emergency mode when all servers unavailable
+
 [monitoring]
 # Optional monitoring settings
 enable_logging = true
