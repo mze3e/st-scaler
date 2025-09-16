@@ -1,0 +1,149 @@
+"""
+Demo application showcasing the Streamlit Load Balancer Component
+"""
+
+import streamlit as st
+import time
+import random
+from streamlit_load_balancer import load_balancer_component
+
+# Configure page
+st.set_page_config(
+    page_title="Load Balancer Demo",
+    page_icon="⚖️",
+    layout="wide"
+)
+
+def main():
+    """Main demo application"""
+    
+    st.title("⚖️ Streamlit Load Balancer Demo")
+    st.markdown("---")
+    
+    # Add the load balancer component
+    st.subheader("🔄 Load Balancer Status")
+    st.markdown(
+        "This component automatically tracks active users and redirects traffic "
+        "when server capacity is reached. The configuration is loaded from `load_balancer_config.toml`."
+    )
+    
+    # Load balancer component
+    component_result = load_balancer_component(
+        config_file="load_balancer_config.toml",
+        key="main_load_balancer",
+        heartbeat_interval=15,  # More frequent for demo
+        session_timeout=120     # Shorter timeout for demo
+    )
+    
+    # Display component result if available
+    if component_result:
+        st.subheader("📊 Component Response")
+        st.json(component_result)
+    
+    # Demo content
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("🎯 Demo Controls")
+        
+        # Simulate user activity
+        if st.button("🔄 Refresh Page", help="Simulates user activity"):
+            st.rerun()
+        
+        # Display session info
+        if hasattr(st.session_state, 'user_id'):
+            st.info(f"**Session ID:** {st.session_state.user_id}")
+        
+        # Simulate load
+        if st.button("⚡ Simulate High Load"):
+            with st.spinner("Simulating multiple user sessions..."):
+                time.sleep(2)
+            st.success("Load simulation complete!")
+        
+        # Configuration viewer
+        st.subheader("⚙️ Current Configuration")
+        try:
+            with open("load_balancer_config.toml", "r") as f:
+                config_content = f.read()
+            st.code(config_content, language="toml")
+        except FileNotFoundError:
+            st.error("Configuration file not found!")
+    
+    with col2:
+        st.subheader("📈 Server Metrics")
+        
+        # Simulated metrics (in production, these would come from actual monitoring)
+        metrics_container = st.container()
+        
+        with metrics_container:
+            # Server status indicators
+            col_a, col_b, col_c = st.columns(3)
+            
+            with col_a:
+                st.metric(
+                    label="Primary Server", 
+                    value="Online", 
+                    delta="5 users"
+                )
+            
+            with col_b:
+                st.metric(
+                    label="Secondary Server", 
+                    value="Standby", 
+                    delta="0 users"
+                )
+            
+            with col_c:
+                st.metric(
+                    label="Tertiary Server", 
+                    value="Standby", 
+                    delta="0 users"
+                )
+        
+        # Usage chart placeholder
+        st.subheader("📊 Usage Over Time")
+        chart_data = {
+            'Time': [f"{i}:00" for i in range(24)],
+            'Users': [random.randint(0, 10) for _ in range(24)]
+        }
+        st.line_chart(chart_data, x='Time', y='Users')
+    
+    # Information sections
+    st.markdown("---")
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("🔧 How It Works")
+        st.markdown("""
+        1. **User Tracking**: The component tracks active users using unique session IDs
+        2. **Heartbeat Monitoring**: JavaScript sends periodic heartbeat signals
+        3. **Threshold Checking**: When user count exceeds configured limits, redirection is triggered
+        4. **Automatic Redirect**: Users are automatically redirected to available servers
+        5. **Configuration**: All settings are managed via the TOML configuration file
+        """)
+    
+    with col2:
+        st.subheader("⚡ Features")
+        st.markdown("""
+        - ✅ Real-time user tracking
+        - ✅ Configurable server endpoints
+        - ✅ JavaScript-based redirection
+        - ✅ Session-based monitoring
+        - ✅ Heartbeat mechanism
+        - ✅ TOML configuration support
+        - ✅ Pip-installable package
+        - ✅ Thread-safe operations
+        """)
+    
+    # Footer
+    st.markdown("---")
+    st.markdown(
+        "<div style='text-align: center; color: #666;'>"
+        "💡 <strong>Tip:</strong> Open multiple browser tabs to test the load balancing functionality!"
+        "</div>", 
+        unsafe_allow_html=True
+    )
+
+if __name__ == "__main__":
+    main()
