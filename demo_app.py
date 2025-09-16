@@ -102,11 +102,12 @@ def main():
         
         # Usage chart placeholder
         st.subheader("📊 Usage Over Time")
-        chart_data = {
-            'Time': [f"{i}:00" for i in range(24)],
-            'Users': [random.randint(0, 10) for _ in range(24)]
-        }
-        st.line_chart(chart_data, x='Time', y='Users')
+        import pandas as pd
+        chart_data = pd.DataFrame({
+            'Time': [f"{i:02d}:00" for i in range(24)],
+            'Users': [random.randint(1, 10) for _ in range(24)]  # Avoid 0 to fix Infinite extent error
+        })
+        st.line_chart(chart_data.set_index('Time'))
     
     # Information sections
     st.markdown("---")

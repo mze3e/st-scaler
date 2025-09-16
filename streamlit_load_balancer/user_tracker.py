@@ -1,6 +1,6 @@
 import threading
 import time
-from typing import Dict, Set
+from typing import Dict, Set, Any
 from collections import defaultdict
 
 class UserTracker:
@@ -10,6 +10,7 @@ class UserTracker:
         self._active_users: Dict[str, float] = {}
         self._lock = threading.Lock()
         self._cleanup_running = False
+        self._cleanup_thread_started = False
     
     def register_user(self, user_id: str) -> None:
         """Register a new user or update existing user timestamp"""
@@ -71,7 +72,7 @@ class UserTracker:
         finally:
             self._cleanup_running = False
     
-    def get_user_stats(self) -> Dict[str, any]:
+    def get_user_stats(self) -> Dict[str, Any]:
         """Get statistics about active users"""
         with self._lock:
             current_time = time.time()
