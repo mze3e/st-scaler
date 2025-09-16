@@ -11,12 +11,12 @@ url = "http://localhost:5000"
 description = "Primary server instance"
 
 [servers.secondary]
-url = "http://localhost:5001"
-description = "Secondary server instance"
+url = "/?demo=secondary"
+description = "Secondary server instance (demo simulation)"
 
 [servers.tertiary]
-url = "http://localhost:5002"
-description = "Tertiary server instance"
+url = "/?demo=tertiary"
+description = "Tertiary server instance (demo simulation)"
 
 [load_balancing]
 # Global load balancing settings

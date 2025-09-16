@@ -71,8 +71,9 @@ def load_balancer_component(
     redirect_url = None
     current_server = config.get('current_server', {})
     
+    
     # Check if current server has exceeded threshold
-    if 'max_users' in current_server and current_count > current_server['max_users']:
+    if 'max_users' in current_server and current_count >= current_server['max_users']:
         # Find available server with capacity
         for server_name, server_config in config.get('servers', {}).items():
             if server_name != config.get('current_server_name'):
@@ -132,18 +133,19 @@ def load_balancer_component(
             color: #856404;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
         ">
-            <strong>Redirecting:</strong> Server capacity reached. Redirecting to available server in 3 seconds...
+            <strong>Demo Mode:</strong> Server capacity reached! In production, users would be redirected to: <code>{redirect_url}</code>
+            <br><small>This demo simulates the redirect behavior without actually redirecting to avoid test environment issues.</small>
         </div>
-        
-        <script>
-            setTimeout(function() {{
-                window.location.href = "{redirect_url}";
-            }}, 3000);
-        </script>
         """
         
         st.markdown(redirect_notice, unsafe_allow_html=True)
-        st.session_state.load_balancer_active = False
+        
+        # Add a button to simulate the redirect for testing
+        if st.button("🔄 Simulate Redirect (Reset User Count)", key="simulate_redirect"):
+            # Clear the current user to simulate them being redirected
+            user_tracker.remove_user(st.session_state.user_id)
+            st.session_state.load_balancer_active = False
+            st.rerun()
         
         # Return redirect info
         component_value = {
@@ -174,16 +176,32 @@ def load_balancer_component(
         cleanup_thread.start()
         user_tracker._cleanup_thread_started = True
     
-    # Add auto-refresh to maintain heartbeat unless redirecting
+    # Use Streamlit's rerun instead of JavaScript reload to maintain session state
     if not redirect_url:
-        # Add JavaScript for auto-refresh every heartbeat_interval
-        refresh_script = """
-        <script>
-            setTimeout(function() {
-                window.location.reload();
-            }, """ + str(heartbeat_interval * 1000) + """);
-        </script>
-        """
-        st.markdown(refresh_script, unsafe_allow_html=True)
+        # Schedule automatic rerun to maintain heartbeat
+        import asyncio
+        try:
+            # Use rerun with delay to maintain user session
+            if 'last_heartbeat' not in st.session_state:
+                st.session_state.last_heartbeat = time.time()
+            elif time.time() - st.session_state.last_heartbeat >= heartbeat_interval:
+                st.session_state.last_heartbeat = time.time()
+                st.rerun()
+        except:
+            # Fallback to simple JavaScript refresh but preserve session
+            refresh_script = """
+            <script>
+                // Only refresh if we haven't refreshed recently
+                var lastRefresh = sessionStorage.getItem('last_refresh');
+                var now = Date.now();
+                if (!lastRefresh || (now - lastRefresh) > """ + str(heartbeat_interval * 1000) + """) {
+                    sessionStorage.setItem('last_refresh', now);
+                    setTimeout(function() {
+                        window.location.reload();
+                    }, """ + str(heartbeat_interval * 1000) + """);
+                }
+            </script>
+            """
+            st.markdown(refresh_script, unsafe_allow_html=True)
     
     return component_value

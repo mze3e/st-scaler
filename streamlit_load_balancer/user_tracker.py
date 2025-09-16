@@ -56,16 +56,19 @@ class UserTracker:
                 inactive_users = []
                 
                 with self._lock:
-                    for user_id, last_activity in self._active_users.items():
+                    for user_id, last_activity in list(self._active_users.items()):
                         if current_time - last_activity > timeout:
                             inactive_users.append(user_id)
                 
                 # Remove inactive users
-                for user_id in inactive_users:
-                    self.remove_user(user_id)
+                if inactive_users:
+                    with self._lock:
+                        for user_id in inactive_users:
+                            self._active_users.pop(user_id, None)
+                    print(f"Cleaned up {len(inactive_users)} inactive users")
                 
-                # Sleep before next cleanup cycle
-                time.sleep(30)  # Check every 30 seconds
+                # Sleep before next cleanup cycle - shorter for demo
+                time.sleep(10)  # Check every 10 seconds for more responsive cleanup
                 
         except Exception as e:
             print(f"Error in cleanup thread: {e}")

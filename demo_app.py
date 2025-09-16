@@ -31,8 +31,8 @@ def main():
     component_result = load_balancer_component(
         config_file="load_balancer_config.toml",
         key="main_load_balancer",
-        heartbeat_interval=15,  # More frequent for demo
-        session_timeout=120     # Shorter timeout for demo
+        heartbeat_interval=10,  # More frequent for demo
+        session_timeout=60      # Shorter timeout for demo - cleanup faster
     )
     
     # Display component result if available

@@ -109,9 +109,10 @@ class ConfigLoader:
                     print(f"Server '{server_name}' missing required 'url' field")
                     return None
                 
-                # Ensure URL is properly formatted
-                if not server_config['url'].startswith(('http://', 'https://')):
-                    print(f"Server '{server_name}' URL must start with http:// or https://")
+                # Ensure URL is properly formatted (allow relative URLs for demo)
+                url = server_config['url']
+                if not (url.startswith(('http://', 'https://')) or url.startswith('/') or url.startswith('?')):
+                    print(f"Server '{server_name}' URL must start with http://, https://, /, or ? for demo purposes")
                     return None
             
             # Add derived fields
