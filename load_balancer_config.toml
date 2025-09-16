@@ -9,19 +9,26 @@ max_users = 5  # Low threshold for demo purposes
 [servers.primary]
 url = "http://localhost:5000"
 description = "Primary server instance"
+weight = 3
+max_users = 10
 
 [servers.secondary]
 url = "/?demo=secondary"
 description = "Secondary server instance (demo simulation)"
+weight = 2
+max_users = 8
 
 [servers.tertiary]
 url = "/?demo=tertiary"
 description = "Tertiary server instance (demo simulation)"
+weight = 1
+max_users = 5
 
 [load_balancing]
-# Global load balancing settings
+# Load balancing algorithm configuration
+strategy = "weighted_round_robin"  # Options: round_robin, weighted_round_robin, least_connections, adaptive
 heartbeat_interval = 30  # seconds
-session_timeout = 300    # seconds
+session_timeout = 300    # seconds  
 redirect_delay = 2       # seconds before actual redirect
 
 [monitoring]

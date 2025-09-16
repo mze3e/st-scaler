@@ -27,6 +27,34 @@ def main():
         "when server capacity is reached. The configuration is loaded from `load_balancer_config.toml`."
     )
     
+    # Show load balancing strategy information
+    try:
+        from streamlit_load_balancer.config_loader import ConfigLoader
+        
+        config_loader = ConfigLoader()
+        config = config_loader.load_config("load_balancer_config.toml")
+        
+        if config:
+            lb_strategy = config.get('load_balancing', {}).get('strategy', 'round_robin')
+            
+            # Create info box about load balancing
+            strategy_info = f"""
+            <div style="
+                background-color: #e3f2fd;
+                padding: 12px;
+                border-radius: 5px;
+                border-left: 4px solid #2196f3;
+                margin: 10px 0;
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            ">
+                <strong>🎯 Load Balancing Strategy:</strong> <code>{lb_strategy}</code>
+                <br><small>Algorithm used for intelligent server selection and traffic distribution</small>
+            </div>
+            """
+            st.markdown(strategy_info, unsafe_allow_html=True)
+    except Exception:
+        pass  # Fallback silently
+    
     # Load balancer component
     component_result = load_balancer_component(
         config_file="load_balancer_config.toml",

@@ -12,6 +12,7 @@ class HealthChecker:
         self.timeout = timeout
         self._healthy_servers: Dict[str, bool] = {}
         self._last_check: Dict[str, float] = {}
+        self._response_times: Dict[str, List[float]] = {}  # server_name -> list of recent response times
         self._check_lock = threading.Lock()
         self._checker_thread = None
         self._running = False
@@ -52,14 +53,22 @@ class HealthChecker:
         Returns:
             True if healthy, False otherwise
         """
+        start_time = time.time()
+        response_time = None
+        
         try:
             import requests
             response = requests.get(server_url, timeout=self.timeout)
+            response_time = time.time() - start_time
             is_healthy = response.status_code < 500
             
             # Update cache
             self._healthy_servers[server_name] = is_healthy
             self._last_check[server_name] = time.time()
+            
+            # Store response time if successful
+            if is_healthy:
+                self._store_response_time(server_name, response_time)
             
             return is_healthy
             
@@ -71,9 +80,11 @@ class HealthChecker:
                 
                 req = urllib.request.Request(server_url)
                 urllib.request.urlopen(req, timeout=self.timeout)
+                response_time = time.time() - start_time
                 
                 self._healthy_servers[server_name] = True
                 self._last_check[server_name] = time.time()
+                self._store_response_time(server_name, response_time)
                 return True
                 
             except Exception:
@@ -153,9 +164,66 @@ class HealthChecker:
             Dictionary containing health stats
         """
         with self._check_lock:
+            # Calculate average response times
+            avg_response_times = {}
+            for server_name, times in self._response_times.items():
+                if times:
+                    avg_response_times[server_name] = sum(times) / len(times)
+            
             return {
                 'healthy_servers': dict(self._healthy_servers),
                 'last_checks': dict(self._last_check),
+                'average_response_times': avg_response_times,
+                'recent_response_times': dict(self._response_times),
                 'check_interval': self.check_interval,
                 'timeout': self.timeout
             }
+    
+    def _store_response_time(self, server_name: str, response_time: float) -> None:
+        """
+        Store response time for a server (keeps only recent measurements)
+        
+        Args:
+            server_name: Name of the server
+            response_time: Response time in seconds
+        """
+        with self._check_lock:
+            if server_name not in self._response_times:
+                self._response_times[server_name] = []
+            
+            # Add new response time
+            self._response_times[server_name].append(response_time)
+            
+            # Keep only the last 10 measurements to avoid memory growth
+            if len(self._response_times[server_name]) > 10:
+                self._response_times[server_name] = self._response_times[server_name][-10:]
+    
+    def get_server_response_time(self, server_name: str) -> Optional[float]:
+        """
+        Get the average response time for a specific server
+        
+        Args:
+            server_name: Name of the server
+            
+        Returns:
+            Average response time in seconds, or None if no data available
+        """
+        with self._check_lock:
+            times = self._response_times.get(server_name, [])
+            if times:
+                return sum(times) / len(times)
+            return None
+    
+    def get_all_response_times(self) -> Dict[str, float]:
+        """
+        Get average response times for all servers
+        
+        Returns:
+            Dictionary mapping server names to average response times
+        """
+        with self._check_lock:
+            result = {}
+            for server_name, times in self._response_times.items():
+                if times:
+                    result[server_name] = sum(times) / len(times)
+            return result
